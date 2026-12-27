@@ -1,0 +1,14 @@
+// The sound box the games on foot share: noise, tones, long loops and a hall, all made on the spot. `kit(sfx)` is null without sound.
+const R = Math.random;
+export function kit(sfx, level = .9) {
+  const b = sfx?.bus?.(); if (!b) return null; const { ac, out, noise } = b, now = () => ac.currentTime, live = [], G = v => { const g = ac.createGain(); g.gain.value = v; return g; }, F = (type, f, q = .7) => { const k = ac.createBiquadFilter(); k.type = type; k.frequency.value = f; k.Q.value = q; return k; }, bus = G(0), comp = ac.createDynamicsCompressor();
+  bus.gain.setTargetAtTime(level, now(), .4); comp.threshold.value = -14; comp.ratio.value = 5; bus.connect(comp).connect(out);
+  const conv = ac.createConvolver(), n = ac.sampleRate * 1.8 | 0, ir = ac.createBuffer(2, n, ac.sampleRate); for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < n; i++) d[i] = (R() * 2 - 1) * Math.exp(-i / n * 6.5); } conv.buffer = ir; const wet = G(.32), hall = G(1); hall.connect(conv).connect(wet).connect(bus); hall.connect(bus);
+  const hiss = (v, dur, f, q = .8, type = 'bandpass', at = 0, f1 = 0, to = bus) => { const g = ac.createGain(), s = ac.createBufferSource(), k = F(type, f, q), t = now() + at; s.buffer = noise; s.loop = dur > .9; g.gain.setValueAtTime(Math.max(v, .0009), t); g.gain.exponentialRampToValueAtTime(.0008, t + dur); if (f1) k.frequency.exponentialRampToValueAtTime(f1, t + dur); s.connect(k).connect(g).connect(to); s.start(t, R() * .5, dur + .02); };
+  const tone = (f0, f1, v, dur, type = 'triangle', at = 0, to = bus) => { const g = ac.createGain(), o = ac.createOscillator(), t = now() + at; o.type = type; o.frequency.setValueAtTime(f0, t); if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t + dur); g.gain.setValueAtTime(Math.max(v, .0009), t); g.gain.exponentialRampToValueAtTime(.0008, t + dur); o.connect(g).connect(to); o.start(t); o.stop(t + dur + .02); };
+  const loop = (type, f, q, rate) => { const s = ac.createBufferSource(), k = F(type, f, q), g = G(0); s.buffer = noise; s.loop = true; s.playbackRate.value = rate; s.connect(k).connect(g).connect(bus); s.start(0, R()); live.push(s); return { g: g.gain, f: k.frequency }; };
+  // a place left or right, near or far: use as `to`
+  const at = (pan, vol, far = 0) => { const g = G(vol), p = ac.createStereoPanner(), k = F('lowpass', 14000 * (1 - far) ** 2 + 500); p.pan.value = Math.max(-1, Math.min(1, pan)); g.connect(k).connect(p).connect(far > .3 ? hall : bus); setTimeout(() => { g.disconnect(); p.disconnect(); }, 2600); return g; };
+  return { ac, now, bus, hall, hiss, tone, loop, at, G, F, mute(v) { bus.gain.setTargetAtTime(v ? 0 : level, now(), .1); }, stop() { bus.gain.setTargetAtTime(0, now(), .12); setTimeout(() => { for (const s of live) try { s.stop(); } catch { /* already */ } bus.disconnect(); comp.disconnect(); }, 700); } };
+}
+export const silent = () => new Proxy({}, { get: () => () => {} });
